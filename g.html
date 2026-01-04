@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Clash Royale - Github Edition</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        :root { --bg: #2c3e50; --grass: #27ae60; --blue: #3498db; --red: #e74c3c; --elixir: #9b59b6; }
+        body { margin: 0; background: var(--bg); font-family: 'Segoe UI', sans-serif; overflow: hidden; color: white; user-select: none; }
+        
+        /* MENÜ EKRANLARI */
+        #menu-screen, #lobby-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 10;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        h1 { color: #f1c40f; text-shadow: 0 4px 0 #d35400; font-size: 3rem; margin-bottom: 20px; }
+        .btn {
+            background: #e67e22; color: white; border: none; padding: 15px 30px;
+            font-size: 1.2rem; margin: 10px; border-radius: 8px; cursor: pointer;
+            box-shadow: 0 4px 0 #d35400; transition: transform 0.1s;
+        }
+        .btn:active { transform: translateY(4px); box-shadow: 0 0 0 #d35400; }
+        .input-code { padding: 10px; font-size: 1.2rem; text-align: center; border-radius: 5px; width: 200px; letter-spacing: 2px; }
+        
+        /* OYUN ALANI */
+        #game-container { display: none; position: relative; width: 100vw; height: 100vh; justify-content: center; }
+        canvas { background: var(--grass); border-left: 5px solid #1e8449; border-right: 5px solid #1e8449; max-width: 600px; width: 100%; height: 100%; }
+        
+        /* UI KATMANI */
+        #ui-layer { position: absolute; bottom: 0; width: 100%; max-width: 600px; height: 160px; pointer-events: none; }
+        
+        /* İKSİR BARI */
+        #elixir-bar-bg { position: absolute; bottom: 120px; left: 10px; right: 10px; height: 20px; background: #333; border-radius: 10px; overflow: hidden; border: 2px solid #000; }
+        #elixir-fill { height: 100%; background: var(--elixir); width: 0%; transition: width 0.2s linear; }
+        #elixir-text { position: absolute; right: 10px; bottom: 125px; font-weight: bold; font-size: 18px; text-shadow: 2px 2px 0 #000; }
+
+        /* KARTLAR */
+        #deck { 
+            position: absolute; bottom: 10px; left: 0; right: 0; 
+            display: flex; justify-content: center; gap: 10px; pointer-events: auto; 
+        }
+        .card {
+            width: 70px; height: 90px; background: #ecf0f1; border-radius: 5px; border-bottom: 4px solid #bdc3c7;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; position: relative; transition: all 0.1s; color: #333;
+        }
+        .card.selected { border: 3px solid #f1c40f; transform: translateY(-10px); }
+        .card.disabled { filter: grayscale(100%) brightness(50%); cursor: not-allowed; }
+        .cost { position: absolute; top: -5px; left: -5px; background: var(--elixir); color: white; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; border: 1px solid white; }
+        .card-icon { font-size: 24px; }
+        .card-name { font-size: 10px; font-weight: bold; margin-top: 5px; }
+
+        /* EMOJİ BUTONLARI */
+        #emoji-panel { position: absolute; bottom: 150px; left: 10px; pointer-events: auto; }
+        .emoji-btn { background: rgba(0,0,0,0.5); border: none; font-size: 20px; cursor: pointer; border-radius: 50%; padding: 5px; transition: transform 0.1s; }
+        .emoji-btn:hover { transform: scale(1.2); }
+
+        /* BİLGİ MESAJLARI */
+        #status-msg {
+            position: absolute; top: 20%; width: 100%; text-align: center;
+            font-size: 24px; font-weight: bold; text-shadow: 0 2px 4px black;
+            pointer-events: none; opacity: 0; transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="menu-screen">
+        <h1>MINI CLASH</h1>
+        <button class="btn" onclick="startAI()">🤖 Yapay Zeka ile Oyna</button>
+        <button class="btn" onclick="showLobby()">⚔️ Arkadaşınla Oyna</button>
+    </div>
+
+    <div id="lobby-screen" style="display:none;">
+        <h2>Online Lobi</h2>
+        <div style="background: #333; padding: 20px; border-radius: 10px; text-align: center;">
+            <p>Oda Kur:</p>
+            <div id="my-code" style="font-family: monospace; font-size: 24px; color: #f1c40f; margin: 10px;">Kod Oluşturuluyor...</div>
+            <p style="font-size: 12px; color: #ccc;">Bu kodu arkadaşına ver.</p>
+        </div>
+        <h3 style="margin: 10px;">VEYA</h3>
+        <div style="background: #333; padding: 20px; border-radius: 10px; text-align: center;">
+            <p>Koda Katıl:</p>
+            <input type="text" id="join-input" class="input-code" placeholder="xxxx-xxxx">
+            <br><br>
+            <button class="btn" onclick="joinGame()">Odaya Gir</button>
+        </div>
+        <button class="btn" style="background:#7f8c8d; margin-top:20px;" onclick="location.reload()">Geri Dön</button>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="status-msg"></div>
+        
+        <div id="ui-layer">
+            <div id="emoji-panel">
+                <button class="emoji-btn" onclick="sendEmoji('😂')">😂</button>
+                <button class="emoji-btn" onclick="sendEmoji('😡')">😡</button>
+                <button class="emoji-btn" onclick="sendEmoji('👍')">👍</button>
+                <button class="emoji-btn" onclick="sendEmoji('😭')">😭</button>
+            </div>
+
+            <div id="elixir-text">5/10</div>
+            <div id="elixir-bar-bg"><div id="elixir-fill"></div></div>
+
+            <div id="deck">
+                </div>
+        </div>
+    </div>
+
+<script>
+/** * OYUN YAPILANDIRMASI VE SABİTLER
+ */
+const CARDS = [
+    { name: 'Goblin', cost: 2, hp: 60, dmg: 15, speed: 2, range: 20, color: '#2ecc71', icon: '🟢', type: 'troop', cd: 1000 },
+    { name: 'Okçu', cost: 3, hp: 80, dmg: 12, speed: 1.5, range: 120, color: '#e67e22', icon: '🏹', type: 'troop', cd: 1200 },
+    { name: 'Dev', cost: 5, hp: 400, dmg: 20, speed: 0.8, range: 30, color: '#f39c12', icon: '🟠', type: 'troop', cd: 2000 },
+    { name: 'PEKKA', cost: 7, hp: 600, dmg: 80, speed: 0.6, range: 30, color: '#8e44ad', icon: '🟣', type: 'troop', cd: 3000 }
+];
+
+const TOWER_HP = 1500;
+const CANVAS_WIDTH = 600;
+const CANVAS_HEIGHT = 800;
+
+// Oyun Durumu
+let gameActive = false;
+let isHost = true; // AI veya Host ise true
+let mode = 'AI'; // 'AI' veya 'P2P'
+let peer = null;
+let conn = null;
+
+let playerElixir = 5;
+let enemyElixir = 5; // Sadece AI takibi için
+let lastTime = 0;
+let selectedCard = null;
+
+// Varlıklar
+let entities = [];
+let emojis = [];
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Canvas Boyutlandırma
+function resize() {
+    canvas.width = Math.min(window.innerWidth, 600);
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// UI Elemanları
+const deckEl = document.getElementById('deck');
+const elixirFill = document.getElementById('elixir-fill');
+const elixirText = document.getElementById('elixir-text');
+
+/* --- KART SİSTEMİ --- */
+function initDeck() {
+    deckEl.innerHTML = '';
+    CARDS.forEach((card, index) => {
+        let div = document.createElement('div');
+        div.className = 'card';
+        div.innerHTML = `
+            <div class="cost">${card.cost}</div>
+            <div class="card-icon">${card.icon}</div>
+            <div class="card-name">${card.name}</div>
+        `;
+        div.onclick = () => selectCard(index, div);
+        deckEl.appendChild(div);
+    });
+}
+
+function selectCard(index, element) {
+    if (!gameActive) return;
+    if (playerElixir >= CARDS[index].cost) {
+        if (selectedCard) selectedCard.el.classList.remove('selected');
+        selectedCard = { index: index, data: CARDS[index], el: element };
+        element.classList.add('selected');
+    }
+}
+
+function updateUI() {
+    elixirFill.style.width = (playerElixir * 10) + '%';
+    elixirText.innerText = Math.floor(playerElixir);
+    
+    Array.from(deckEl.children).forEach((el, idx) => {
+        if (playerElixir < CARDS[idx].cost) el.classList.add('disabled');
+        else el.classList.remove('disabled');
+    });
+}
+
+/* --- OYUN MANTIĞI VE DÖNGÜSÜ --- */
+
+class Entity {
+    constructor(type, x, y, team, stats) {
+        this.id = Math.random().toString(36).substr(2, 9);
+        this.type = type; // 'tower', 'troop', 'projectile'
+        this.x = x;
+        this.y = y;
+        this.team = team; // 'blue' (biz), 'red' (rakip)
+        this.hp = stats.hp || 10;
+        this.maxHp = this.hp;
+        this.dmg = stats.dmg || 0;
+        this.speed = stats.speed || 0;
+        this.range = stats.range || 0;
+        this.color = stats.color || 'white';
+        this.target = null;
+        this.attackCooldown = 0;
+        this.dead = false;
+        this.icon = stats.icon || '';
+    }
+}
+
+function spawnUnit(cardIndex, x, y, team) {
+    const stats = CARDS[cardIndex];
+    // Kendi alanına sınırla
+    if (team === 'blue' && y < canvas.height / 2) return; 
+    if (team === 'red' && y > canvas.height / 2) return;
+
+    const unit = new Entity('troop', x, y, team, stats);
+    entities.push(unit);
+    
+    // Efekt
+    emojis.push({text: '✨', x: x, y: y, life: 20});
+}
+
+function startGameLogic() {
+    // Kuleleri Oluştur
+    const w = canvas.width;
+    const h = canvas.height;
+    
+    // Mavi (Bizim) Kuleler
+    entities.push(new Entity('tower', w * 0.2, h - 80, 'blue', {hp: TOWER_HP, dmg: 10, range: 150}));
+    entities.push(new Entity('tower', w * 0.8, h - 80, 'blue', {hp: TOWER_HP, dmg: 10, range: 150}));
+    
+    // Kırmızı (Rakip) Kuleler
+    entities.push(new Entity('tower', w * 0.2, 80, 'red', {hp: TOWER_HP, dmg: 10, range: 150}));
+    entities.push(new Entity('tower', w * 0.8, 80, 'red', {hp: TOWER_HP, dmg: 10, range: 150}));
+}
+
+function updateGame(dt) {
+    if (!gameActive) return;
+
+    // İksir Dolumu
+    if (playerElixir < 10) playerElixir += dt * 0.5; // Saniyede 0.5 iksir
+    if (mode === 'AI' && enemyElixir < 10) enemyElixir += dt * 0.5;
+
+    // AI Mantığı
+    if (mode === 'AI' && isHost) {
+        if (enemyElixir > 4 && Math.random() < 0.01) {
+            const cardIdx = Math.floor(Math.random() * CARDS.length);
+            const card = CARDS[cardIdx];
+            if (enemyElixir >= card.cost) {
+                const lane = Math.random() > 0.5 ? canvas.width * 0.2 : canvas.width * 0.8;
+                spawnUnit(cardIdx, lane, 150, 'red'); // Rakip yukarıdan spawn olur
+                enemyElixir -= card.cost;
+            }
+        }
+    }
+
+    // Host hesaplamaları yapar (AI veya Host isek)
+    if (isHost) {
+        entities.forEach(e => {
+            if (e.dead) return;
+            
+            // Kuleler hareket etmez
+            if (e.type === 'tower') {
+                // Basit kule saldırısı
+                if (e.attackCooldown <= 0) {
+                    const target = findNearestEnemy(e);
+                    if (target && getDist(e, target) <= e.range) {
+                        shootProjectile(e, target);
+                        e.attackCooldown = 1; // 1 saniye bekle
+                    }
+                } else {
+                    e.attackCooldown -= dt;
+                }
+                return;
+            }
+
+            // Asker Mantığı
+            const enemy = findNearestEnemy(e);
+            
+            if (enemy && getDist(e, enemy) <= e.range) {
+                // Saldır
+                if (e.attackCooldown <= 0) {
+                    if (e.range > 50) shootProjectile(e, enemy); // Menzilli
+                    else enemy.hp -= e.dmg; // Yakın dövüş
+                    e.attackCooldown = 1;
+                } else {
+                    e.attackCooldown -= dt;
+                }
+            } else {
+                // Yürü
+                // Hedef: En yakın düşman kulesi veya asker, yoksa düz git
+                let moveTarget = enemy;
+                if (!moveTarget) {
+                    // Kule bul
+                    moveTarget = entities.find(t => t.team !== e.team && t.type === 'tower');
+                }
+                
+                if (moveTarget) {
+                    const angle = Math.atan2(moveTarget.y - e.y, moveTarget.x - e.x);
+                    e.x += Math.cos(angle) * e.speed;
+                    e.y += Math.sin(angle) * e.speed;
+                } else {
+                    // İleri yürü (mavi yukarı, kırmızı aşağı)
+                    e.y += (e.team === 'blue' ? -1 : 1) * e.speed;
+                }
+            }
+
+            // Sınırlar
+            if (e.hp <= 0) e.dead = true;
+        });
+
+        // Mermileri güncelle
+        // Basitlik için anlık hasar veriyoruz menzillilerde, projectile sadece görsel (basitleştirilmiş)
+        
+        entities = entities.filter(e => !e.dead);
+        
+        // Multiplayer ise durumu gönder
+        if (mode === 'P2P' && conn) {
+            conn.send({ type: 'state', entities: entities });
+        }
+    }
+}
+
+function findNearestEnemy(me) {
+    let nearest = null;
+    let minDst = 9999;
+    entities.forEach(other => {
+        if (other.team !== me.team && !other.dead) {
+            const d = getDist(me, other);
+            if (d < minDst) {
+                minDst = d;
+                nearest = other;
+            }
+        }
+    });
+    return nearest;
+}
+
+function getDist(e1, e2) {
+    return Math.sqrt(Math.pow(e1.x - e2.x, 2) + Math.pow(e1.y - e2.y, 2));
+}
+
+function shootProjectile(source, target) {
+    // Görsel amaçlı
+    emojis.push({ text: '•', x: source.x, y: source.y, tx: target.x, ty: target.y, life: 10, isProj: true });
+    if(source.range > 50) target.hp -= source.dmg; // Menzilli hasar
+}
+
+/* --- ÇİZİM --- */
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Köprü ve Nehir
+    ctx.fillStyle = '#3498db';
+    ctx.fillRect(0, canvas.height/2 - 10, canvas.width, 20);
+    ctx.fillStyle = '#8e44ad'; // Köprüler
+    ctx.fillRect(canvas.width*0.2 - 20, canvas.height/2 - 15, 40, 30);
+    ctx.fillRect(canvas.width*0.8 - 20, canvas.height/2 - 15, 40, 30);
+
+    // Varlıklar
+    entities.forEach(e => {
+        // Can barı
+        const hpPct = e.hp / e.maxHp;
+        ctx.fillStyle = 'red';
+        ctx.fillRect(e.x - 15, e.y - 25, 30, 5);
+        ctx.fillStyle = '#2ecc71';
+        ctx.fillRect(e.x - 15, e.y - 25, 30 * hpPct, 5);
+
+        // Karakter
+        if (e.type === 'tower') {
+            ctx.fillStyle = e.team === 'blue' ? '#3498db' : '#e74c3c';
+            ctx.fillRect(e.x - 20, e.y - 20, 40, 40);
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(e.x - 20, e.y - 20, 40, 40);
+        } else {
+            // Asker
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, 15, 0, Math.PI * 2);
+            ctx.fillStyle = e.color;
+            ctx.fill();
+            ctx.strokeStyle = e.team === 'blue' ? 'white' : 'black';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // İkonu çiz
+            ctx.fillStyle = 'white';
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(e.icon, e.x, e.y);
+        }
+    });
+
+    // Emojiler / Efektler
+    for (let i = emojis.length - 1; i >= 0; i--) {
+        const em = emojis[i];
+        ctx.font = '24px Arial';
+        
+        if (em.isProj) {
+            // Mermi hareketi
+            const dx = em.tx - em.x;
+            const dy = em.ty - em.y;
+            em.x += dx * 0.2;
+            em.y += dy * 0.2;
+            ctx.fillText(em.text, em.x, em.y);
+        } else {
+            // Normal emoji (yukarı süzülür)
+            ctx.fillText(em.text, em.x, em.y);
+            em.y -= 1;
+        }
+        
+        em.life--;
+        if (em.life <= 0) emojis.splice(i, 1);
+    }
+}
+
+function loop() {
+    const now = performance.now();
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    updateGame(dt);
+    draw();
+    updateUI();
+
+    requestAnimationFrame(loop);
+}
+
+/* --- GİRİŞ VE TIKLAMA İŞLEMLERİ --- */
+canvas.addEventListener('mousedown', (e) => {
+    if (!gameActive || !selectedCard) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    // Kart yerleştirme
+    // Host mavi (aşağıda), Client kırmızı (yukarıda oynar gibi görünür ama aslında ters çevireceğiz)
+    // Basitlik için: Mavi her zaman aşağıda.
+    
+    // Online Client isek komut gönder
+    if (mode === 'P2P' && !isHost) {
+        // Koordinatları ters çevir (çünkü client ekranında da kendi kalesini aşağıda görecek - bu ileri özellik, şimdilik basit tutalım: Client Red takımıdır)
+        // Şimdilik Client (Red) yukarıda oynar gibi dursa da, tıklamayı doğru yere göndermeli.
+        // Gelişmiş versiyonda ekranı "rotate" ederiz.
+        conn.send({ type: 'spawn', cardIndex: selectedCard.index, x: x, y: y });
+        playerElixir -= selectedCard.data.cost;
+        selectedCard = null;
+        return;
+    }
+
+    // Host veya AI (Mavi Takım)
+    if (y > canvas.height / 2) { // Kendi alanımız
+        spawnUnit(selectedCard.index, x, y, 'blue');
+        playerElixir -= selectedCard.data.cost;
+        selectedCard = null;
+    }
+});
+
+
+/* --- ONLINE P2P SİSTEMİ (PEERJS) --- */
+function generateShortId() {
+    // xxxx-xxxx formatında rastgele kod
+    const p1 = Math.floor(1000 + Math.random() * 9000);
+    const p2 = Math.floor(1000 + Math.random() * 9000);
+    return `${p1}-${p2}`;
+}
+
+function startPeer(customId = null) {
+    const id = customId || generateShortId();
+    // Prefix ekleyelim ki globalde çakışmasın
+    const peerId = 'mini-clash-' + id;
+    
+    peer = new Peer(peerId);
+
+    peer.on('open', (id) => {
+        const cleanId = id.replace('mini-clash-', '');
+        document.getElementById('my-code').innerText = cleanId;
+        console.log('Peer ID:', id);
+    });
+
+    peer.on('connection', (connection) => {
+        conn = connection;
+        setupConnection();
+        alert("Arkadaşın bağlandı! Oyun Başlıyor.");
+        startGame(true); // Host
+    });
+    
+    return id;
+}
+
+function joinGame() {
+    let code = document.getElementById('join-input').value.trim();
+    if (!code) return alert("Lütfen kodu girin");
+    
+    const fullId = 'mini-clash-' + code;
+    peer = new Peer(); // Client ID önemsiz
+    
+    peer.on('open', () => {
+        conn = peer.connect(fullId);
+        setupConnection();
+        conn.on('open', () => {
+            document.getElementById('lobby-screen').style.display = 'none';
+            document.getElementById('game-container').style.display = 'flex';
+            alert("Bağlandı! Oyun Başlıyor.");
+            startGame(false); // Client
+        });
+    });
+    
+    peer.on('error', (err) => {
+        alert("Bağlantı hatası: Kod yanlış olabilir.");
+        console.error(err);
+    });
+}
+
+function setupConnection() {
+    conn.on('data', (data) => {
+        if (isHost) {
+            // Host olarak veri alıyoruz (Client asker attı)
+            if (data.type === 'spawn') {
+                if (enemyElixir >= CARDS[data.cardIndex].cost) {
+                    // Client Kırmızı takımdır
+                    spawnUnit(data.cardIndex, data.x, data.y, 'red');
+                    enemyElixir -= CARDS[data.cardIndex].cost; // Bu aslında Client'ın iksiri ama değişkeni reuse ettik
+                }
+            }
+            if (data.type === 'emoji') {
+                showEmoji(data.emoji, canvas.width/2, 100);
+            }
+        } else {
+            // Client olarak veri alıyoruz (Oyun durumu)
+            if (data.type === 'state') {
+                entities = data.entities; // Sunucudan gelen durumu kopyala
+            }
+            if (data.type === 'emoji') {
+                showEmoji(data.emoji, canvas.width/2, canvas.height - 100);
+            }
+        }
+    });
+}
+
+/* --- OYUN AKIŞI --- */
+
+function startAI() {
+    mode = 'AI';
+    isHost = true;
+    startGame(true);
+}
+
+function showLobby() {
+    document.getElementById('menu-screen').style.display = 'none';
+    document.getElementById('lobby-screen').style.display = 'block';
+    mode = 'P2P';
+    startPeer();
+}
+
+function startGame(hostStatus) {
+    document.getElementById('menu-screen').style.display = 'none';
+    document.getElementById('lobby-screen').style.display = 'none';
+    document.getElementById('game-container').style.display = 'flex';
+    
+    isHost = hostStatus;
+    gameActive = true;
+    playerElixir = 5;
+    enemyElixir = 5;
+    
+    resize();
+    initDeck();
+    if (isHost) startGameLogic();
+    loop();
+    
+    showMessage("SAVAŞ BAŞLADI!");
+}
+
+function showMessage(msg) {
+    const el = document.getElementById('status-msg');
+    el.innerText = msg;
+    el.style.opacity = 1;
+    setTimeout(() => el.style.opacity = 0, 2000);
+}
+
+/* --- EMOJİ SİSTEMİ --- */
+function sendEmoji(emoji) {
+    // Kendi ekranımda göster
+    const y = isHost ? canvas.height - 100 : 100;
+    showEmoji(emoji, canvas.width/2, y);
+    
+    // Karşıya gönder
+    if (conn) {
+        conn.send({ type: 'emoji', emoji: emoji });
+    }
+}
+
+function showEmoji(text, x, y) {
+    emojis.push({ text: text, x: x, y: y, life: 60 });
+}
+
+</script>
+</body>
+</html>
